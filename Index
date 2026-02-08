@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Geo Dash Silvu Upgrade</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+body {margin:0;font-family:Arial,sans-serif;background: linear-gradient(135deg,#1e3a8a,#7c3aed);color:white;text-align:center;overflow:hidden;}
+button{padding:14px 28px;margin:6px;font-size:18px;border:none;border-radius:12px;background:#22c55e;cursor:pointer;}
+button:hover{background:#16a34a;}
+.screen{position:absolute;inset:0;background:rgba(2,6,23,0.9);display:flex;flex-direction:column;justify-content:center;align-items:center;}
+#game{display:none;width:100%;max-width:800px;height:350px;margin:80px auto 0;background:#020617;border-radius:20px;position:relative;overflow:hidden;box-shadow:0 0 20px #22c55e inset;}
+#player{width:30px;height:30px;position:absolute;bottom:20px;left:60px;border-radius:6px;transition:background 0.2s;}
+.obstacle.spike{width:0;height:0;border-left:15px solid transparent;border-right:15px solid transparent;border-bottom:30px solid #facc15;position:absolute;bottom:20px;}
+.obstacle.ground{width:30px;height:50px;background:#f43f5e;position:absolute;bottom:20px;border-radius:4px;}
+.obstacle.platform{width:80px;height:15px;background:#f97316;position:absolute;border-radius:4px;}
+#hud{display:none;margin-top:20px;font-size:20px;}
+#ad{margin-top:15px;background:#334155;padding:12px;border-radius:12px;width:90%;max-width:500px;}
+.leaderboard-table{background:#111827;border-radius:12px;padding:10px 20px;margin:10px 0;width:260px;text-align:left;}
+.leaderboard-table h3{margin:6px 0;}
+.player-row{color:#22c55e;font-weight:bold;}
+</style>
+</head>
+<body>
+
+<div id="menu" class="screen">
+<h1>Geo Dash Silvu</h1>
+<button onclick="startGame(false)">Start</button>
+<button onclick="startGame(true)">Hardcore</button>
+<button onclick="toggleMusic()">Music On/Off</button>
+<button onclick="changeSkin()">Change Skin</button>
+<button onclick="showLeaderboard()">Leaderboard</button>
+</div>
+
+<div id="hud">
+Score: <span id="score">0</span> | High Score: <span id="highscore">0</span><br>
+<button onclick="togglePause()">Pause</button>
+<button onclick="superJump()">Super Jump</button>
+</div>
+
+<div id="game">
+<div id="player"></div>
+</div>
+
+<div id="gameover" class="screen" style="display:none">
+<h1>Game Over</h1>
+<p>Score: <span id="finalScore"></span></p>
+<button onclick="restart()">Restart</button>
+<button onclick="backMenu()">Menu</button>
+<div id="ad">Paid Promotion / Ad Space</div>
+</div>
+
+<div id="leaderboard" class="screen" style="display:none">
+<h1>World Leaderboard</h1>
+<div class="leaderboard-table">
+<h3>1. DashMaster – 9999</h3>
+<h3>2. SpikeKing – 8420</h3>
+<h3 class="player-row">3. You – <span id="lbScore">0</span></h3>
+<h3>4. FastFingers – 7500</h3>
+<h3>5. GamerX – 6000</h3>
+</div>
+<button onclick="backMenu()">Back</button>
+<div id="ad">Ad Space / Paid Promotion</div>
+</div>
+
+<audio id="music" loop>
+<source src="https://cdn.pixabay.com/audio/2022/03/15/audio_9c9f98f5c4.mp3">
+</audio>
+
+<script>
+const menu=document.getElementById("menu");
+const game=document.getElementById("game");
+const player=document.getElementById("player");
+const hud=document.getElementById("hud");
+const scoreEl=document.getElementById("score");
+const highEl=document.getElementById("highscore");
+const gameover=document.getElementById("gameover");
+const finalEl=document.getElementById("finalScore");
+const leaderboard=document.getElementById("leaderboard");
+const lbScore=document.getElementById("lbScore");
+const music=document.getElementById("music");
+
+let y=20, vy=0;
+let gravity=1.25;
+let speed=6;
+let obstacles=[];
+let score=0;
+let running=false;
+let paused=false;
+let hardcore=false;
+let spawnTimer, loopId;
+let highscore=localStorage.getItem("highscore")||0;
+highEl.innerText=highscore;
+
+const skins=["#38bdf8","#f472b6","#facc15","#22c55e","#ff5722"];
+let currentSkin=0;
+function applySkin(){player.style.background=skins[currentSkin];}
+function changeSkin(){currentSkin=(currentSkin+1)%skins.length;applySkin();}
+
+document.addEventListener("keydown", e => {
+if(e.code==="Space" && running && !paused && y<=20) vy=18;
+});
+document.addEventListener("click", ()=>{if(running && !paused) vy=18;});
+
+function startGame(isHard){
+hardcore=isHard;
+speed=isHard?9:6;
+gravity=isHard?1.5:1.25;
+clearAllIntervals();
+removeAllObstacles();
+menu.style.display="none";
+gameover.style.display="none";
+leaderboard.style.display="none";
+game.style.display="block";
+hud.style.display="block";
+resetGame();
+running=true;
+paused=false;
+music.play();
+spawnTimer=setInterval(spawnObstacle, hardcore?700:1000);
+loop();
+}
+
+function resetGame(){
+removeAllObstacles();
+y=20; vy=0;
+score=0;
+scoreEl.innerText=0;
+speed=hardcore?9:6;
+applySkin();
+}
+
+function clearAllIntervals(){
+if(spawnTimer) clearInterval(spawnTimer);
+cancelAnimationFrame(loopId);
+}
+function removeAllObstacles(){
+obstacles.forEach(o=>o.el ? o.el.remove() : o.remove());
+obstacles=[];
+}
+function togglePause(){ paused=!paused; }
+function superJump(){ if(running && !paused) vy=30; }
+
+function spawnObstacle(){
+if(!running || paused) return;
+const type=Math.random();
+let o=document.createElement("div");
+if(type<0.5){o.className="obstacle ground"; o.style.bottom="20px";}
+else if(type<0.8){o.className="obstacle spike"; o.style.bottom="20px";}
+else{o.className="obstacle platform"; o.style.bottom=Math.random()*100+50+"px";}
+o.style.left=game.clientWidth+"px";
+game.appendChild(o);
+obstacles.push({el:o, type:type});
+}
+
+function loop(){
+if(!running){cancelAnimationFrame(loopId);return;}
+if(!paused){
+speed += hardcore?0.002:0.001;
+vy -= gravity;
+y += vy;
+
+// PLATFORM COLLISION
+obstacles.forEach(obj=>{
+if(obj.type>=0.8){ // platform
+let px=parseInt(obj.el.offsetLeft);
+let pw=parseInt(obj.el.offsetWidth);
+let py=parseInt(obj.el.offsetTop);
+if(y<=py+15 && y>=py && player.offsetLeft+30>px && player.offsetLeft<px+pw && vy<0){ // land
+y=py+15; vy=0;
+}
+}
+});
+
+if(y<20){y=20; vy=0;}
+player.style.bottom=y+"px";
+
+obstacles.forEach((obj,i)=>{
+const o=obj.el;
+let x=o.offsetLeft - speed;
+o.style.left=x+"px";
+
+let hit=false;
+if(obj.type<0.5) hit = y<70; // ground
+else if(obj.type<0.8) hit = y<50; // spike
+else hit=false;
+if(x<90 && x>50 && hit) endGame();
+
+if(x<-100){o.remove();obstacles.splice(i,1);score++;scoreEl.innerText=score;}
+});
+}
+loopId=requestAnimationFrame(loop);
+}
+
+function endGame(){
+running=false;
+clearAllIntervals();
+music.pause();
+if(score>highscore){highscore=score;localStorage.setItem("highscore",score);highEl.innerText=score;}
+finalEl.innerText=score;
+lbScore.innerText=score;
+game.style.display="none";
+hud.style.display="none";
+gameover.style.display="flex";
+}
+
+function restart(){ startGame(hardcore); }
+function backMenu(){
+running=false;
+clearAllIntervals();
+music.pause();
+removeAllObstacles();
+game.style.display="none";
+hud.style.display="none";
+gameover.style.display="none";
+leaderboard.style.display="none";
+menu.style.display="flex";
+}
+
+function showLeaderboard(){ menu.style.display="none"; leaderboard.style.display="flex"; }
+function toggleMusic(){ music.paused?music.play():music.pause(); }
+
+</script>
+</body>
+</html>
+
